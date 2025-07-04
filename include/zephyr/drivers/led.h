@@ -113,6 +113,16 @@ typedef int (*led_api_write_channels)(const struct device *dev,
 				      const uint8_t *buf);
 
 /**
+ * @typedef led_api_set_group_brightness()
+ * @brief Callback API for setting the brightness of a LED group
+ *
+ * @see led_api_set_group_brightness() for arguments descriptions
+ */
+typedef int (*led_api_set_group_brightness)(const struct device *dev,
+					    uint8_t group_index,
+					    uint8_t brightness);
+
+/**
  * @driver_ops{LED}
  *
  * @note A driver must implement at least @ref led_driver_api.set_brightness, or both
@@ -147,6 +157,8 @@ __subsystem struct led_driver_api {
 	led_api_set_color set_color;
 	/** @driver_ops_optional @copybrief led_write_channels */
 	led_api_write_channels write_channels;
+	/** @driver_ops_optional Set the brightness of a LED group */
+	led_api_set_group_brightness set_group_brightness;
 };
 
 /** @} */
@@ -387,6 +399,30 @@ static inline int z_impl_led_off(const struct device *dev, uint32_t led)
 	}
 
 	return api->off(dev, led);
+}
+
+/**
+ * @brief Control the global brightness of a LED Group
+ *
+ * @param dev LED device
+ * @param group_index LED Group number
+ * @param brightness Global brightness to be applied
+ * @return 0 on success, negative on error
+ */
+__syscall int led_set_group_brightness(const struct device *dev,
+					uint8_t group_index,
+					uint8_t brightness);
+
+static inline int z_impl_led_set_group_brightness(const struct device *dev,
+						   uint8_t group_index,
+						   uint8_t brightness)
+{
+	const struct led_driver_api *api = (const struct led_driver_api *)dev->api;
+	if (api->set_group_brightness == NULL) {
+		return -ENOSYS;
+	}
+
+	return api->set_group_brightness(dev, group_index, brightness);
 }
 
 /*

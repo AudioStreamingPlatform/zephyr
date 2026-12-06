@@ -5,6 +5,7 @@
 
 #include <zephyr/device.h>
 #include <zephyr/drivers/fuel_gauge.h>
+#include <zephyr/drivers/fuel_gauge/bq40z50.h>
 #include <zephyr/drivers/i2c.h>
 #include <zephyr/logging/log.h>
 #include <zephyr/sys/byteorder.h>
@@ -92,6 +93,25 @@ ZTEST_USER_F(bq40z50, test_get_buffer_prop)
 				  device_chemistry.device_chemistry_length);
 #endif
 	}
+}
+
+ZTEST_USER_F(bq40z50, test_get_custom_buffer_props)
+{
+	uint16_t date;
+	uint32_t status;
+
+	zassert_ok(fuel_gauge_get_buffer_prop(fixture->dev, FUEL_GAUGE_BQ40Z50_MANUFACTURE_DATE,
+					      &date, sizeof(date)));
+	zassert_ok(fuel_gauge_get_buffer_prop(fixture->dev, FUEL_GAUGE_BQ40Z50_OPERATION_STATUS,
+					      &status, sizeof(status)));
+#if CONFIG_EMUL
+	zassert_equal(date, (2023 - 1980) * 512 + 5 * 32 + 17);
+	zassert_equal(status, BQ40Z50_OPERATION_STATUS_SDM | BQ40Z50_OPERATION_STATUS_XCHG);
+#endif
+
+	zassert_equal(fuel_gauge_get_buffer_prop(fixture->dev, FUEL_GAUGE_BQ40Z50_MANUFACTURE_DATE,
+						 &status, sizeof(status)),
+		      -EINVAL);
 }
 
 ZTEST_USER_F(bq40z50, test_get_props__returns_ok)

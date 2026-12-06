@@ -19,10 +19,13 @@ struct pd_gpio_config {
 	struct gpio_dt_spec enable;
 	uint32_t startup_delay_us;
 	uint32_t off_on_delay_us;
+	bool boot_on;
 };
 
 struct pd_gpio_data {
 	k_timepoint_t earliest_next_boot;
+	/* Initializing a boot-on domain: keep it on */
+	bool booting_on;
 };
 
 struct pd_visitor_context {
@@ -91,8 +94,11 @@ static int pd_gpio_pm_action(const struct device *dev,
 		data->earliest_next_boot = sys_timepoint_calc(K_USEC(cfg->off_on_delay_us));
 		break;
 	case PM_DEVICE_ACTION_TURN_ON:
-		/* Actively control the enable pin now that the device is powered */
-		gpio_pin_configure_dt(&cfg->enable, GPIO_OUTPUT_INACTIVE);
+		/* Actively control the enable pin now that the device is powered.
+		 * A boot-on domain is not switched off on the way to its resume.
+		 */
+		gpio_pin_configure_dt(&cfg->enable, data->booting_on ? GPIO_OUTPUT_ACTIVE
+								      : GPIO_OUTPUT_INACTIVE);
 		LOG_DBG("%s is OFF and powered", dev->name);
 		break;
 	case PM_DEVICE_ACTION_TURN_OFF:
@@ -111,16 +117,23 @@ static int pd_gpio_init(const struct device *dev)
 {
 	const struct pd_gpio_config *cfg = dev->config;
 	struct pd_gpio_data *data = dev->data;
+	int rc;
 
 	if (!gpio_is_ready_dt(&cfg->enable)) {
 		LOG_ERR("GPIO port %s is not ready", cfg->enable.port->name);
 		return -ENODEV;
 	}
-	/* We can't know how long the domain has been off for before boot */
-	data->earliest_next_boot = sys_timepoint_calc(K_USEC(cfg->off_on_delay_us));
+	/* We can't know how long the domain has been off for before boot. A boot-on
+	 * domain is not switched off, so there is no off time to wait for.
+	 */
+	data->earliest_next_boot =
+		sys_timepoint_calc(cfg->boot_on ? K_NO_WAIT : K_USEC(cfg->off_on_delay_us));
 
 	/* Boot according to state */
-	return pm_device_driver_init(dev, pd_gpio_pm_action);
+	data->booting_on = cfg->boot_on;
+	rc = pm_device_driver_init(dev, pd_gpio_pm_action);
+	data->booting_on = false;
+	return rc;
 }
 
 #define POWER_DOMAIN_DEVICE(id)							\
@@ -128,6 +141,7 @@ static int pd_gpio_init(const struct device *dev)
 		.enable = GPIO_DT_SPEC_INST_GET(id, enable_gpios),		\
 		.startup_delay_us = DT_INST_PROP(id, startup_delay_us),		\
 		.off_on_delay_us = DT_INST_PROP(id, off_on_delay_us),		\
+		.boot_on = DT_INST_PROP(id, boot_on),				\
 	};									\
 	static struct pd_gpio_data pd_gpio_##id##_data;				\
 	PM_DEVICE_DT_INST_DEFINE(id, pd_gpio_pm_action);			\

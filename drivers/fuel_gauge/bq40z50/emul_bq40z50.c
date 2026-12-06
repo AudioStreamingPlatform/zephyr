@@ -65,6 +65,11 @@ static int emul_bq40z70_buffer_read(int reg, uint8_t *buf, size_t len)
 
 static int emul_bq40z50_write(const struct emul *target, uint8_t *buf, size_t len)
 {
+	/* Address only: ACKed, the pack is present */
+	if (len == 0) {
+		return 0;
+	}
+
 	LOG_ERR("Write operation is not currently supported");
 	return -EIO;
 }

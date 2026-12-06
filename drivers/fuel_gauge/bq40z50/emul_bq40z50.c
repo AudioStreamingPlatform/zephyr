@@ -105,6 +105,9 @@ static int emul_bq40z50_reg_read(const struct emul *target, int reg, uint16_t *v
 	case BQ40Z50_AVERAGETIMETOEMPTY:
 		*val = 0xFFFF;
 		break;
+	case BQ40Z50_AVERAGETIMETOFULL:
+		*val = 0xFFFF;
+		break;
 	case BQ40Z50_ATRATETIMETOFULL:
 		*val = 0xFFFF;
 		break;

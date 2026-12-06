@@ -271,6 +271,12 @@ static int bq40z50_get_prop(const struct device *dev, fuel_gauge_prop_t prop,
 		val->runtime_to_empty = tmp_val;
 		break;
 
+	case FUEL_GAUGE_RUNTIME_TO_FULL:
+		ret = bq40z50_i2c_read(dev, BQ40Z50_AVERAGETIMETOFULL, (uint8_t *)&tmp_val,
+				       BQ40Z50_LEN_HALF_WORD);
+		val->runtime_to_full = tmp_val;
+		break;
+
 	case FUEL_GAUGE_SBS_MFR_ACCESS:
 		ret = bq40z50_i2c_read(dev, BQ40Z50_MANUFACTURERACCESS, (uint8_t *)&tmp_val,
 				       BQ40Z50_LEN_HALF_WORD);

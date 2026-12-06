@@ -271,21 +271,6 @@ static int lp5569_enable(const struct device *dev)
 	return 0;
 }
 
-static int lp5569_init(const struct device *dev)
-{
-	/* If the device is behind a power domain, it will start in
-	 * PM_DEVICE_STATE_OFF.
-	 */
-	if (pm_device_on_power_domain(dev)) {
-		pm_device_init_off(dev);
-		LOG_INF("Init %s as PM_DEVICE_STATE_OFF", dev->name);
-		return 0;
-	}
-
-	return lp5569_enable(dev);
-}
-
-#ifdef CONFIG_PM_DEVICE
 static int lp5569_pm_action(const struct device *dev, enum pm_device_action action)
 {
 	const struct lp5569_config *config = dev->config;
@@ -293,6 +278,8 @@ static int lp5569_pm_action(const struct device *dev, enum pm_device_action acti
 
 	switch (action) {
 	case PM_DEVICE_ACTION_TURN_ON:
+		/* Powered, the chip stays disabled until resumed */
+		break;
 	case PM_DEVICE_ACTION_RESUME:
 		ret = lp5569_enable(dev);
 		if (ret < 0) {
@@ -300,7 +287,6 @@ static int lp5569_pm_action(const struct device *dev, enum pm_device_action acti
 			return ret;
 		}
 		break;
-	case PM_DEVICE_ACTION_TURN_OFF:
 	case PM_DEVICE_ACTION_SUSPEND:
 		ret = i2c_reg_update_byte_dt(&config->bus, LP5569_CONFIG, LP5569_CHIP_EN, 0);
 		if (ret < 0) {
@@ -308,13 +294,21 @@ static int lp5569_pm_action(const struct device *dev, enum pm_device_action acti
 			return ret;
 		}
 		break;
+	case PM_DEVICE_ACTION_TURN_OFF:
+		/* The chip loses its configuration with its supply */
+		break;
 	default:
 		return -ENOTSUP;
 	}
 
 	return 0;
 }
-#endif /* CONFIG_PM_DEVICE */
+
+static int lp5569_init(const struct device *dev)
+{
+	/* Enabled now if powered, also behind a power domain that is on */
+	return pm_device_driver_init(dev, lp5569_pm_action);
+}
 
 static DEVICE_API(led, lp5569_led_api) = {
 	.set_brightness = lp5569_led_set_brightness,

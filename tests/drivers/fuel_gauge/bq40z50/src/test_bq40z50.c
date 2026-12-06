@@ -125,6 +125,7 @@ ZTEST_USER_F(bq40z50, test_get_props__returns_ok)
 		FUEL_GAUGE_SBS_REMAINING_TIME_ALARM,
 		FUEL_GAUGE_STATE_OF_HEALTH,
 		FUEL_GAUGE_RUNTIME_TO_FULL,
+		FUEL_GAUGE_PRESENT_STATE,
 	};
 
 	union fuel_gauge_prop_val vals[ARRAY_SIZE(props)];
@@ -158,6 +159,7 @@ ZTEST_USER_F(bq40z50, test_get_props__returns_ok)
 	zassert_equal(vals[23].sbs_remaining_time_alarm, 10);
 	zassert_equal(vals[24].state_of_health, 100);
 	zassert_equal(vals[25].runtime_to_full, 65535);
+	zassert_true(vals[26].present_state);
 #else
 	/* When having a real device, check for the valid ranges */
 	zassert_between_inclusive(vals[0].avg_current, -32767 * 1000, 32768 * 1000);

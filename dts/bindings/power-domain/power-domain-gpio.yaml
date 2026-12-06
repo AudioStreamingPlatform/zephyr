@@ -29,5 +29,14 @@ properties:
     default: 0
     description: Off delay time, in microseconds
 
+  boot-on:
+    type: boolean
+    description: |
+      The domain is on at boot and is not switched off during its
+      initialization: the enable pin is driven active right away, and
+      off-on-delay-us is not waited for. Use it for a domain that stays on
+      through an MCU reset, e.g. driven by an I/O expander, whose devices
+      must not lose their state.
+
   "#power-domain-cells":
     const: 0

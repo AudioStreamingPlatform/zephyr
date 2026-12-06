@@ -11,6 +11,7 @@
 #include <zephyr/kernel.h>
 #include <zephyr/drivers/fuel_gauge.h>
 #include <zephyr/drivers/i2c.h>
+#include <zephyr/drivers/fuel_gauge/bq40z50.h>
 #include <zephyr/logging/log.h>
 #include <zephyr/sys/byteorder.h>
 #include <errno.h>
@@ -169,6 +170,38 @@ static int bq40z50_get_buffer_prop(const struct device *dev, fuel_gauge_prop_t p
 			ret = -EINVAL;
 		}
 		break;
+
+	case FUEL_GAUGE_BQ40Z50_MANUFACTURE_DATE: {
+		uint8_t date[BQ40Z50_LEN_HALF_WORD];
+
+		if (dst_len != sizeof(uint16_t)) {
+			ret = -EINVAL;
+			break;
+		}
+		ret = bq40z50_i2c_read(dev, BQ40Z50_MANUFACTURERDATE, date, sizeof(date));
+		if (ret == 0) {
+			*(uint16_t *)dst = sys_get_le16(date);
+		}
+		break;
+	}
+
+	case FUEL_GAUGE_BQ40Z50_OPERATION_STATUS: {
+		/* Block: the byte count, then the flags */
+		uint8_t status[BQ40Z50_LEN_BYTE + BQ40Z50_LEN_WORD];
+
+		if (dst_len != sizeof(uint32_t)) {
+			ret = -EINVAL;
+			break;
+		}
+		ret = bq40z50_i2c_read(dev, BQ40Z50_OPERATIONSTATUS, status, sizeof(status));
+		if (ret == 0 && status[0] != BQ40Z50_LEN_WORD) {
+			ret = -EIO;
+		}
+		if (ret == 0) {
+			*(uint32_t *)dst = sys_get_le32(&status[1]);
+		}
+		break;
+	}
 
 	default:
 		ret = -ENOTSUP;

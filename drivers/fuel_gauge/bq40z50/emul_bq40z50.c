@@ -55,6 +55,15 @@ static int emul_bq40z70_buffer_read(int reg, uint8_t *buf, size_t len)
 		memcpy(&buf[1], device_chemistry, strlen(device_chemistry));
 		break;
 
+	case BQ40Z50_OPERATIONSTATUS:
+		if (len < 5) {
+			return -EIO;
+		}
+		/* SDM and XCHG */
+		buf[0] = 4;
+		sys_put_le32(BIT(16) | BIT(14), &buf[1]);
+		break;
+
 	default:
 		LOG_ERR("Buffer Read for reg 0x%x is not supported", reg);
 		return -EIO;
@@ -146,6 +155,11 @@ static int emul_bq40z50_reg_read(const struct emul *target, int reg, uint16_t *v
 		*val = 0xFFFF;
 		break;
 
+	case BQ40Z50_MANUFACTURERDATE:
+		/* 2023-05-17 */
+		*val = (2023 - 1980) * 512 + 5 * 32 + 17;
+		break;
+
 	case BQ40Z50_BATTERYMODE:
 		*val = 0;
 		break;
@@ -187,6 +201,7 @@ static int emul_bq40z50_read(const struct emul *target, int reg, uint8_t *buf, s
 		case BQ40Z50_MANUFACTURERNAME:
 		case BQ40Z50_DEVICECHEMISTRY:
 		case BQ40Z50_DEVICENAME:
+		case BQ40Z50_OPERATIONSTATUS:
 			return emul_bq40z70_buffer_read(reg, buf, len);
 		default:
 			LOG_ERR(" Buffer read only supported for string registers (i.e. "

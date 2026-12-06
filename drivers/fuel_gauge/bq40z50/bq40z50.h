@@ -28,6 +28,7 @@ enum bq40z50_regs {
 	BQ40Z50_FULLCHARGECAPACITY = 0x10,      /* R/O, Unit: mAh, Range: 0..65535 */
 	BQ40Z50_RUNTIMETOEMPTY = 0x11,          /* R/O, Unit: minutes, Range: 0..65535 */
 	BQ40Z50_AVERAGETIMETOEMPTY = 0x12,      /* R/O, Unit: minutes, Range: 0..65535 */
+	BQ40Z50_AVERAGETIMETOFULL = 0x13,       /* R/O, Unit: minutes, Range: 0..65535 */
 	BQ40Z50_CHARGINGCURRENT = 0x14,         /* R/O, Unit: mA, Range: 0..65535 */
 	BQ40Z50_CHARGINGVOLTAGE = 0x15,         /* R/O, Unit: mV, Range: 0..65535 */
 	BQ40Z50_BATTERYSTATUS = 0x16,           /* R/O, Unit: ---, Range: --- */

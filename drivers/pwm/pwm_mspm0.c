@@ -40,57 +40,25 @@ struct pwm_mspm0_config {
 #ifdef CONFIG_PWM_CAPTURE
 	void (*irq_config_func)(const struct device *dev);
 #endif
+	DL_TIMER_PWM_MODE out_mode;
 	uint8_t	cc_idx[MSPM0_TIMER_CC_MAX];
 	uint8_t cc_idx_cnt;
+#ifdef CONFIG_PWC_CAPTURE
+	enum mspm0_capture_mode cmode;
 	bool is_capture;
+#endif
 };
 
 struct pwm_mspm0_data {
-	uint32_t pulse_cycle[MSPM0_TIMER_CC_MAX];
-	uint32_t period;
 	struct k_mutex lock;
-
-	DL_TIMER_PWM_MODE out_mode;
 #ifdef CONFIG_PWM_CAPTURE
 	uint32_t last_sample;
-	enum mspm0_capture_mode cmode;
 	pwm_capture_callback_handler_t callback;
 	pwm_flags_t flags;
 	void *user_data;
 	bool is_synced;
 #endif
 };
-
-static void mspm0_setup_pwm_out(const struct pwm_mspm0_config *config,
-				struct pwm_mspm0_data *data)
-{
-	int i;
-	DL_Timer_PWMConfig pwmcfg = { 0 };
-	uint8_t ccdir_mask = 0;
-
-	pwmcfg.period = data->period;
-	pwmcfg.pwmMode = data->out_mode;
-
-	for (i = 0; i < config->cc_idx_cnt; i++) {
-		if (config->cc_idx[i] >= MSPM0_TIMER_CC_COUNT) {
-			pwmcfg.isTimerWithFourCC = true;
-			break;
-		}
-	}
-
-	DL_Timer_initPWMMode(config->base, &pwmcfg);
-
-	for (i = 0; i < config->cc_idx_cnt; i++) {
-		DL_Timer_setCaptureCompareValue(config->base,
-						data->pulse_cycle[i],
-						config->cc_idx[i]);
-		ccdir_mask |= 1 << config->cc_idx[i];
-	}
-
-	DL_Timer_enableClock(config->base);
-	DL_Timer_setCCPDirection(config->base, ccdir_mask);
-	DL_Timer_startCounter(config->base);
-}
 
 static inline uint32_t mspm0_polarity_from_flags(pwm_flags_t flags)
 {
@@ -107,8 +75,12 @@ static int mspm0_pwm_set_cycles(const struct device *dev, uint32_t channel,
 {
 	const struct pwm_mspm0_config *config = dev->config;
 	struct pwm_mspm0_data *data = dev->data;
+	DL_Timer_PWMConfig pwmcfg = {
+		.pwmMode = config->out_mode,
+	};
+	uint8_t ccdir_mask = 0;
 
-	if (channel >= MSPM0_TIMER_CC_MAX) {
+	if (channel >= config->cc_idx_cnt) {
 		LOG_ERR("Invalid channel");
 		return -EINVAL;
 	}
@@ -118,14 +90,28 @@ static int mspm0_pwm_set_cycles(const struct device *dev, uint32_t channel,
 		return -ENOTSUP;
 	}
 
+	/*
+	 * ToDo: Find a per-channel way to disable any output and set the line
+	 * to idle.
+	 */
+	if (pulse_cycles == 0) {
+		DL_Timer_stopCounter(config->base);
+		return 0;
+	}
+
 	k_mutex_lock(&data->lock, K_FOREVER);
 
-	data->pulse_cycle[channel] = pulse_cycles;
-	data->period = period_cycles;
-
-	if (data->out_mode == DL_TIMER_PWM_MODE_CENTER_ALIGN) {
-		data->period = period_cycles >> 1;
+	if (config->out_mode == DL_TIMER_PWM_MODE_CENTER_ALIGN) {
+		period_cycles >>= 1;
 	}
+
+	pwmcfg.period = period_cycles;
+
+	if (config->cc_idx_cnt == MSPM0_TIMER_CC_MAX) {
+		pwmcfg.isTimerWithFourCC = true;
+	}
+
+	DL_Timer_initPWMMode(config->base, &pwmcfg);
 
 	DL_Timer_setCaptureCompareOutCtl(config->base,
 					 DL_TIMER_CC_OCTL_INIT_VAL_HIGH,
@@ -133,10 +119,14 @@ static int mspm0_pwm_set_cycles(const struct device *dev, uint32_t channel,
 					 DL_TIMER_CC_OCTL_SRC_FUNCVAL,
 					 config->cc_idx[channel]);
 
-	DL_Timer_setLoadValue(config->base, data->period);
 	DL_Timer_setCaptureCompareValue(config->base,
-					data->pulse_cycle[channel],
+					pulse_cycles,
 					config->cc_idx[channel]);
+
+	ccdir_mask |= 1 << config->cc_idx[channel];
+	DL_Timer_setCCPDirection(config->base, ccdir_mask);
+
+	DL_Timer_startCounter(config->base);
 
 	k_mutex_unlock(&data->lock);
 
@@ -380,20 +370,20 @@ static int pwm_mspm0_init(const struct device *dev)
 	}
 
 	DL_Timer_reset(config->base);
-	if (!DL_Timer_isPowerEnabled(config->base)) {
-		DL_Timer_enablePower(config->base);
-	}
+	DL_Timer_enablePower(config->base);
 
 	delay_cycles(CONFIG_MSPM0_PERIPH_STARTUP_DELAY);
 	DL_Timer_setClockConfig(config->base,
 				(DL_Timer_ClockConfig *)&config->clk_config);
-	if (config->is_capture) {
 #ifdef CONFIG_PWM_CAPTURE
+	if (config->is_capture) {
 		mspm0_setup_capture(dev, config, data);
-#endif
 	} else {
-		mspm0_setup_pwm_out(config, data);
+#endif
+	DL_Timer_enableClock(config->base);
+#ifdef CONFIG_PWM_CAPTURE
 	}
+#endif
 
 	return 0;
 }
@@ -512,9 +502,6 @@ static void mspm0_cc_isr(const struct device *dev)
 
 #define PWM_DEVICE_INIT_MSPM0(n)						\
 	static struct pwm_mspm0_data pwm_mspm0_data_ ## n = {			\
-		.period = DT_PROP(DT_DRV_INST(n), ti_period),			\
-		COND_CODE_1(DT_NODE_HAS_PROP(DT_DRV_INST(n), ti_pwm_mode),	\
-			    (MSPM0_PWM_DATA(n)), ())				\
 		COND_CODE_1(DT_NODE_HAS_PROP(DT_DRV_INST(n), ti_cc_mode),	\
 			    (MSPM0_CAPTURE_DATA(n)), ())			\
 	};									\
@@ -542,7 +529,13 @@ static void mspm0_cc_isr(const struct device *dev)
 						     ti_clk_div)),		\
 			.prescale = DT_PROP(DT_INST_PARENT(n), ti_clk_prescaler),\
 		},								\
-		.is_capture = DT_NODE_HAS_PROP(DT_DRV_INST(n), ti_cc_mode),	\
+		COND_CODE_1(DT_NODE_HAS_PROP(DT_DRV_INST(n), ti_pwm_mode),	\
+			    (MSPM0_PWM_DATA(n)), ())				\
+		COND_CODE_1(DT_NODE_HAS_PROP(DT_DRV_INST(n), ti_cc_mode),	\
+			    (MSPM0_CAPTURE_DATA(n)), ())			\
+		IF_ENABLED(CONFIG_PWM_CAPTURE,					\
+		(.is_capture = COND_CODE_1(DT_NODE_HAS_PROP(DT_DRV_INST(n), ti_cc_mode),	\
+					   (true), (false)),))			\
 		IF_ENABLED(CONFIG_PWM_CAPTURE,					\
 		(.irq_config_func = COND_CODE_1(DT_NODE_HAS_PROP(DT_DRV_INST(n), ti_cc_mode),	\
 						(mspm0_cc_## n ##_irq_register), (NULL))))	\

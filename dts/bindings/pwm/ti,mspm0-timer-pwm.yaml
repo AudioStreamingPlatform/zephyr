@@ -60,12 +60,6 @@ properties:
       - "EDGE_TIME"
       - "PULSE_WIDTH"
 
-  ti,period:
-    type: int
-    required: true
-    description: |
-      Time period in TIMCLK cycle for Capture mode or PWM output.
-
 pwm-cells:
   - channel
   - period

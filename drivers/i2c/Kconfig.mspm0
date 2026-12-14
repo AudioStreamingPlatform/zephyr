@@ -1,0 +1,93 @@
+# SPDX-License-Identifier: Apache-2.0
+
+config I2C_MSPM0
+	bool "TI I2C MSPM0 driver"
+	default y
+	depends on DT_HAS_TI_MSPM0_I2C_ENABLED
+	select USE_MSPM0_DL_I2C
+	help
+	  Enable support for I2C on the TI MSPM0 series.
+
+if I2C_MSPM0
+
+config I2C_MSPM0_BUS_RECOVERY
+	bool "TI I2C MSPM0 bus recovery"
+	depends on GPIO
+	default n
+	help
+	  Implement i2c_recover_bus(). A transfer abandoned mid-byte leaves the
+	  target driving SDA low forever, which blocks every later transfer before
+	  a START can be emitted. Recovery re-muxes SCL/SDA to GPIO, clocks the
+	  target until it releases SDA, issues a STOP and restores pinctrl.
+	  Requires scl-gpios and sda-gpios on the I2C node; without them the
+	  callback reports -ENOTSUP and the driver warns at probe.
+
+config I2C_MSPM0_RECOVER_SCL_PULSES
+	int "TI I2C MSPM0 clock pulses used for bus recovery"
+	depends on I2C_MSPM0_BUS_RECOVERY
+	default 9
+	help
+	  Number of SCL clock pulses generated during I2C bus recovery
+	  to help release a slave holding SDA low. Up to 9 pulses allow
+	  the slave to complete an interrupted byte transfer. Defaults
+	  to 9, as recommended by the NXP I2C specification.
+
+config I2C_MSPM0_TARGET_SUPPORT
+	bool "TI I2C_MSPM0 target support"
+	default n
+	help
+	  Enable support for i2c-target functionality
+	  for TI MSPM0 driver.
+
+config I2C_MSPM0_TRANSFER_TIMEOUT
+	int "Transfer timeout [ms]"
+	default 100
+	help
+	  Timeout in milliseconds used for each I2C transfer.
+	  0 means that the driver should use the K_FOREVER value,
+	  i.e. it should wait as long as necessary.
+
+config I2C_MSPM0_WATCHDOG
+	bool "TI I2C MSPM0 watchdog support"
+	help
+	  Enable support for a watchdog plugin that NACKs the I2C message
+	  and panics the device if the processing of a byte takes too long.
+
+if I2C_MSPM0_WATCHDOG
+
+config I2C_MSPM0_WATCHDOG_TIMEOUT
+    int "I2C watchdog reset timeout (us)"
+    default 300
+    help
+      Defines the timeout in microseconds after which the watchdog will
+      reset the I2C lines and trigger a system panic.
+
+config I2C_MSPM0_WATCHDOG_PANIC_CODE
+    int "I2C watchdog reset panic code"
+    default 17
+    help
+      Defines the panic code that will be triggered when the I2C watchdog
+      times out and resets the I2C lines. This code can be used for debugging
+      or logging the failure reason.
+
+
+config I2C_MSPM0_INIT_PRIORITY
+    int "TI I2C MSPM0 init priority"
+    default COUNTER_INIT_PRIORITY
+    help
+      Define the driver init priority. The driver has a dependency on the counter
+      component.
+
+endif # I2C_MSPM0_WATCHDOG
+
+config I2C_MSPM0_THREAD_SUPPORT
+    bool "TI I2C_MSPM0 thread support"
+    default y
+    help
+      Enable thread offloading support for i2c_target functionality for TI MSPM0 driver.
+      This will offload incoming i2c events to a new worker rather than continuing the
+      the execution in the ISR context. This ensures that a registered i2c target driver
+      will not hog the execution while more i2c bytes have to be served. Instead, they
+      will be pushed to a message queue, and handled whenever the CPU is idle.
+
+endif # I2C_MSPM0

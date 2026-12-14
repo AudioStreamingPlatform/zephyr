@@ -6,6 +6,9 @@
 config HAS_MSPM0_SDK
 	bool
 
+config USE_MSPM0_DL_I2C
+	bool
+
 config USE_MSPM0_DL_GPIO
 	bool
 

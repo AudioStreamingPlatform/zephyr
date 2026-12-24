@@ -24,6 +24,7 @@ LOG_MODULE_REGISTER(BQ40Z50);
 #define BQ40Z50_MAC_CMD_SHUTDOWNMODE 0X0010
 #define BQ40Z50_MAC_CMD_SLEEPMODE    0X0011
 #define BQ40Z50_MAC_CMD_GAUGING      0X0021
+#define BQ40Z50_MAC_CMD_DEVICE_RESET 0X0041
 
 /* first byte is the length of the data received from the block access and the next two bytes are
  * the cmd.
@@ -41,6 +42,7 @@ LOG_MODULE_REGISTER(BQ40Z50);
 struct bq40z50_config {
 	struct i2c_dt_spec i2c;
 	uint8_t retry_count;
+	bool exit_shutdown_on_init;
 };
 
 struct bq40z50_data {
@@ -466,6 +468,28 @@ static int bq40z50_get_prop(const struct device *dev, fuel_gauge_prop_t prop,
 	return ret;
 }
 
+/* A gauge put in shutdown by command can stay in it, a reset brings it back */
+static void bq40z50_exit_shutdown(const struct device *dev)
+{
+	union fuel_gauge_prop_val val;
+	uint32_t status;
+
+	/* A pack that is not connected is not an error */
+	if (bq40z50_get_prop(dev, FUEL_GAUGE_PRESENT_STATE, &val) != 0 || !val.present_state) {
+		return;
+	}
+
+	if (bq40z50_get_buffer_prop(dev, FUEL_GAUGE_BQ40Z50_OPERATION_STATUS, &status,
+				    sizeof(status)) != 0 ||
+	    (status & BQ40Z50_OPERATION_STATUS_SDM) == 0) {
+		return;
+	}
+
+	LOG_INF("Resetting gauge to exit shutdown");
+	val.sbs_mfr_access_word = BQ40Z50_MAC_CMD_DEVICE_RESET;
+	(void)bq40z50_set_prop(dev, FUEL_GAUGE_SBS_MFR_ACCESS, val);
+}
+
 static int bq40z50_init(const struct device *dev)
 {
 	const struct bq40z50_config *cfg = (const struct bq40z50_config *)dev->config;
@@ -473,6 +497,10 @@ static int bq40z50_init(const struct device *dev)
 	if (!device_is_ready(cfg->i2c.bus)) {
 		LOG_ERR("Bus device is not ready");
 		return -ENODEV;
+	}
+
+	if (cfg->exit_shutdown_on_init) {
+		bq40z50_exit_shutdown(dev);
 	}
 
 	return 0;
@@ -488,6 +516,7 @@ static DEVICE_API(fuel_gauge,
 	struct bq40z50_config bq40z50_config_##inst = {                                            \
 		.i2c = I2C_DT_SPEC_INST_GET(inst),                                                 \
 		.retry_count = DT_INST_PROP(inst, i2c_retry_count),                                \
+		.exit_shutdown_on_init = DT_INST_PROP(inst, exit_shutdown_on_init),                \
 	};                                                                                         \
 	struct bq40z50_data bq40z50_data_##inst = {.major_version = 0x00, .minor_version = 0x00};  \
                                                                                                    \

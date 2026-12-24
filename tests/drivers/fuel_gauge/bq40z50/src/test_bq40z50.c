@@ -331,6 +331,86 @@ ZTEST(bq40z50, test_present_state_is_not_retried)
 	zassert_equal(transfers, 1);
 }
 
+static bool present;
+static uint32_t operation_status;
+static int status_reads;
+static int resets;
+
+/* A gauge with only presence, OperationStatus() and the device reset command */
+static int init_transfer(const struct emul *target, struct i2c_msg *msgs, int num_msgs, int addr)
+{
+	ARG_UNUSED(target);
+	ARG_UNUSED(addr);
+
+	if (!present) {
+		return -EIO;
+	}
+	if (num_msgs == 1 && msgs[0].len == 0) {
+		return 0;
+	}
+
+	zassert_equal(num_msgs, 2);
+	if (msgs[1].flags & I2C_MSG_READ) {
+		zassert_equal(msgs[0].buf[0], 0x54, "OperationStatus()");
+		zassert_equal(msgs[1].len, 5);
+		msgs[1].buf[0] = 4;
+		sys_put_le32(operation_status, &msgs[1].buf[1]);
+		status_reads++;
+	} else {
+		zassert_equal(msgs[0].buf[0], 0x00, "ManufacturerAccess()");
+		zassert_equal(msgs[1].len, 2);
+		zassert_equal(sys_get_le16(msgs[1].buf), 0x0041, "device reset");
+		resets++;
+	}
+	return 0;
+}
+
+static struct i2c_emul_api init_mock = {.transfer = init_transfer};
+
+static void init_gauge(const struct device *dev, const struct emul *target, bool is_present,
+		       uint32_t status)
+{
+	present = is_present;
+	operation_status = status;
+	status_reads = 0;
+	resets = 0;
+
+	target->bus.i2c->mock_api = &init_mock;
+	zassert_ok(device_init(dev));
+	target->bus.i2c->mock_api = NULL;
+	zassert_true(device_is_ready(dev));
+}
+
+#define INIT_GAUGE(label, present, status)                                                         \
+	init_gauge(DEVICE_DT_GET(DT_NODELABEL(label)), EMUL_DT_GET(DT_NODELABEL(label)), present,  \
+		   status)
+
+ZTEST(bq40z50, test_init_resets_gauge_in_shutdown)
+{
+	INIT_GAUGE(bq40z50_shutdown, true, BQ40Z50_OPERATION_STATUS_SDM);
+	zassert_equal(resets, 1);
+}
+
+ZTEST(bq40z50, test_init_leaves_running_gauge)
+{
+	INIT_GAUGE(bq40z50_running, true, (uint32_t)~BQ40Z50_OPERATION_STATUS_SDM);
+	zassert_equal(status_reads, 1);
+	zassert_equal(resets, 0);
+}
+
+ZTEST(bq40z50, test_init_without_gauge)
+{
+	INIT_GAUGE(bq40z50_missing, false, 0);
+	zassert_equal(resets, 0);
+}
+
+ZTEST(bq40z50, test_init_does_not_reset_by_default)
+{
+	INIT_GAUGE(bq40z50_default, true, BQ40Z50_OPERATION_STATUS_SDM);
+	zassert_equal(status_reads, 0);
+	zassert_equal(resets, 0);
+}
+
 static void bq40z50_after(void *fixture)
 {
 	ARG_UNUSED(fixture);

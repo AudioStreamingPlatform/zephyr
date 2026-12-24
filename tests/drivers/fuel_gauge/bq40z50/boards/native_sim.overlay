@@ -15,4 +15,36 @@
 		i2c-retry-count = <2>;
 		status = "okay";
 	};
+
+	/* Initialized by the tests */
+	bq40z50_shutdown: bq40z50@18 {
+		compatible = "ti,bq40z50";
+		reg = <0x18>;
+		exit-shutdown-on-init;
+		zephyr,deferred-init;
+		status = "okay";
+	};
+
+	bq40z50_running: bq40z50@19 {
+		compatible = "ti,bq40z50";
+		reg = <0x19>;
+		exit-shutdown-on-init;
+		zephyr,deferred-init;
+		status = "okay";
+	};
+
+	bq40z50_missing: bq40z50@1a {
+		compatible = "ti,bq40z50";
+		reg = <0x1a>;
+		exit-shutdown-on-init;
+		zephyr,deferred-init;
+		status = "okay";
+	};
+
+	bq40z50_default: bq40z50@1b {
+		compatible = "ti,bq40z50";
+		reg = <0x1b>;
+		zephyr,deferred-init;
+		status = "okay";
+	};
 };

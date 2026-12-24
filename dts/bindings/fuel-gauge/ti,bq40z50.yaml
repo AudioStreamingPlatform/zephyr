@@ -19,3 +19,11 @@ properties:
       The number of times to retry an I2C transfer that failed. The gauge can
       NACK a transfer while it is busy. Checking whether the gauge is present
       is never retried.
+
+  exit-shutdown-on-init:
+    type: boolean
+    description: |
+      Reset the gauge during initialization if it reports that a shutdown was
+      triggered by command (SDM in OperationStatus). For a gauge that does not
+      leave shutdown by itself after it was powered again. OperationStatus is
+      not readable in SEALED mode, the property has no effect then.

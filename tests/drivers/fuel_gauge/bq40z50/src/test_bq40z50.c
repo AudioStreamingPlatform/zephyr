@@ -3,10 +3,14 @@
  * SPDX-License-Identifier: Apache-2.0
  */
 
+#include <string.h>
+
 #include <zephyr/device.h>
 #include <zephyr/drivers/fuel_gauge.h>
 #include <zephyr/drivers/fuel_gauge/bq40z50.h>
+#include <zephyr/drivers/emul.h>
 #include <zephyr/drivers/i2c.h>
+#include <zephyr/drivers/i2c_emul.h>
 #include <zephyr/logging/log.h>
 #include <zephyr/sys/byteorder.h>
 #include <zephyr/sys/util.h>
@@ -211,4 +215,65 @@ ZTEST_USER_F(bq40z50, test_get_props__returns_ok)
 #endif
 }
 
-ZTEST_SUITE(bq40z50, NULL, bq40z50_setup, NULL, NULL, NULL);
+#if CONFIG_EMUL
+static uint8_t string_length;
+
+/* A string register reporting string_length, filled with 'x' */
+static int string_transfer(const struct emul *target, struct i2c_msg *msgs, int num_msgs, int addr)
+{
+	ARG_UNUSED(target);
+	ARG_UNUSED(addr);
+
+	zassert_equal(num_msgs, 2);
+	memset(msgs[1].buf, 'x', msgs[1].len);
+	msgs[1].buf[0] = string_length;
+	return 0;
+}
+
+ZTEST_F(bq40z50, test_string_stays_in_buffer)
+{
+	static struct i2c_emul_api mock = {.transfer = string_transfer};
+	struct {
+		struct sbs_gauge_device_name name;
+		uint8_t guard[UINT8_MAX];
+	} __packed dst;
+	const struct {
+		uint8_t reported;
+		uint8_t length;
+	} cases[] = {
+		{0, 0},
+		{SBS_GAUGE_DEVICE_NAME_MAX_SIZE - 1, SBS_GAUGE_DEVICE_NAME_MAX_SIZE - 1},
+		{SBS_GAUGE_DEVICE_NAME_MAX_SIZE, SBS_GAUGE_DEVICE_NAME_MAX_SIZE},
+		{SBS_GAUGE_DEVICE_NAME_MAX_SIZE + 1, SBS_GAUGE_DEVICE_NAME_MAX_SIZE},
+		{UINT8_MAX, SBS_GAUGE_DEVICE_NAME_MAX_SIZE},
+	};
+
+	EMUL_DT_GET(DT_NODELABEL(bq40z50))->bus.i2c->mock_api = &mock;
+
+	ARRAY_FOR_EACH_PTR(cases, c) {
+		string_length = c->reported;
+		memset(&dst, 0xa5, sizeof(dst));
+
+		zassert_ok(fuel_gauge_get_buffer_prop(fixture->dev, FUEL_GAUGE_DEVICE_NAME,
+						      &dst.name, sizeof(dst.name)));
+		zassert_equal(dst.name.device_name_length, c->length);
+		if (c->length < SBS_GAUGE_DEVICE_NAME_MAX_SIZE) {
+			zassert_equal(dst.name.device_name[c->length], '\0');
+		}
+		ARRAY_FOR_EACH(dst.guard, i) {
+			zassert_equal(dst.guard[i], 0xa5, "written past the buffer");
+		}
+	}
+}
+
+static void bq40z50_after(void *fixture)
+{
+	ARG_UNUSED(fixture);
+
+	EMUL_DT_GET(DT_NODELABEL(bq40z50))->bus.i2c->mock_api = NULL;
+}
+#else
+#define bq40z50_after NULL
+#endif /* CONFIG_EMUL */
+
+ZTEST_SUITE(bq40z50, NULL, bq40z50_setup, NULL, bq40z50_after, NULL);

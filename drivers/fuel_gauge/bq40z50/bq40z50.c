@@ -69,6 +69,25 @@ static int bq40z50_i2c_write(const struct device *dev, uint8_t reg_addr, uint8_t
 	return ret;
 }
 
+/* Read an SMBus string block, as in the sbs_gauge_* structs: its length, then the characters */
+static int bq40z50_read_string(const struct device *dev, uint8_t reg_addr, uint8_t *block,
+			       size_t size)
+{
+	const size_t max_len = size - BQ40Z50_LEN_BYTE;
+	int ret = bq40z50_i2c_read(dev, reg_addr, block, size);
+
+	if (ret) {
+		return ret;
+	}
+
+	block[0] = MIN(block[0], max_len);
+	/* A string that fills the block has no terminator, only its length */
+	if (block[0] < max_len) {
+		block[BQ40Z50_LEN_BYTE + block[0]] = '\0';
+	}
+	return 0;
+}
+
 static int bq40z50_i2c_write_mfr_blk_access(const struct device *dev, uint16_t cmd, uint8_t *value,
 					    size_t len)
 {
@@ -138,11 +157,7 @@ static int bq40z50_get_buffer_prop(const struct device *dev, fuel_gauge_prop_t p
 	switch (prop_type) {
 	case FUEL_GAUGE_MANUFACTURER_NAME:
 		if (dst_len == sizeof(struct sbs_gauge_manufacturer_name)) {
-			ret = bq40z50_i2c_read(dev, BQ40Z50_MANUFACTURERNAME, dst, dst_len);
-			struct sbs_gauge_manufacturer_name *mfgname =
-				(struct sbs_gauge_manufacturer_name *)dst;
-
-			mfgname->manufacturer_name[mfgname->manufacturer_name_length] = '\0';
+			ret = bq40z50_read_string(dev, BQ40Z50_MANUFACTURERNAME, dst, dst_len);
 		} else {
 			ret = -EINVAL;
 		}
@@ -150,10 +165,7 @@ static int bq40z50_get_buffer_prop(const struct device *dev, fuel_gauge_prop_t p
 
 	case FUEL_GAUGE_DEVICE_NAME:
 		if (dst_len == sizeof(struct sbs_gauge_device_name)) {
-			ret = bq40z50_i2c_read(dev, BQ40Z50_DEVICENAME, dst, dst_len);
-			struct sbs_gauge_device_name *devname = (struct sbs_gauge_device_name *)dst;
-
-			devname->device_name[devname->device_name_length] = '\0';
+			ret = bq40z50_read_string(dev, BQ40Z50_DEVICENAME, dst, dst_len);
 		} else {
 			ret = -EINVAL;
 		}
@@ -161,11 +173,7 @@ static int bq40z50_get_buffer_prop(const struct device *dev, fuel_gauge_prop_t p
 
 	case FUEL_GAUGE_DEVICE_CHEMISTRY:
 		if (dst_len == sizeof(struct sbs_gauge_device_chemistry)) {
-			ret = bq40z50_i2c_read(dev, BQ40Z50_DEVICECHEMISTRY, dst, dst_len);
-			struct sbs_gauge_device_chemistry *devchem =
-				(struct sbs_gauge_device_chemistry *)dst;
-
-			devchem->device_chemistry[devchem->device_chemistry_length] = '\0';
+			ret = bq40z50_read_string(dev, BQ40Z50_DEVICECHEMISTRY, dst, dst_len);
 		} else {
 			ret = -EINVAL;
 		}

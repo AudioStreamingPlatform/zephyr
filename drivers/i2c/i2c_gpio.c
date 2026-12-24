@@ -123,6 +123,24 @@ static int i2c_gpio_get_config(const struct device *dev, uint32_t *config)
 	return rc;
 }
 
+/*
+ * A thread preempting a transfer pauses the clock. SMBus targets take SCL high for more than 50 us
+ * as an idle bus and low for more than 25 ms as a timeout, and abort the transfer.
+ */
+static inline void i2c_gpio_lock_sched(void)
+{
+	if (IS_ENABLED(CONFIG_I2C_GPIO_LOCK_SCHED)) {
+		k_sched_lock();
+	}
+}
+
+static inline void i2c_gpio_unlock_sched(void)
+{
+	if (IS_ENABLED(CONFIG_I2C_GPIO_LOCK_SCHED)) {
+		k_sched_unlock();
+	}
+}
+
 static int i2c_gpio_transfer(const struct device *dev, struct i2c_msg *msgs,
 				uint8_t num_msgs, uint16_t target_address)
 {
@@ -131,8 +149,12 @@ static int i2c_gpio_transfer(const struct device *dev, struct i2c_msg *msgs,
 
 	k_mutex_lock(&context->mutex, K_FOREVER);
 
+	i2c_gpio_lock_sched();
+
 	rc = i2c_bitbang_transfer(&context->bitbang, msgs, num_msgs,
 				    target_address);
+
+	i2c_gpio_unlock_sched();
 
 	k_mutex_unlock(&context->mutex);
 
@@ -146,7 +168,11 @@ static int i2c_gpio_recover_bus(const struct device *dev)
 
 	k_mutex_lock(&context->mutex, K_FOREVER);
 
+	i2c_gpio_lock_sched();
+
 	rc = i2c_bitbang_recover_bus(&context->bitbang);
+
+	i2c_gpio_unlock_sched();
 
 	k_mutex_unlock(&context->mutex);
 

@@ -23,4 +23,17 @@ config I2C_GPIO_CLOCK_STRETCHING_TIMEOUT_US
 	help
 	  Timeout for clock stretching in microseconds.
 
+config I2C_GPIO_LOCK_SCHED
+	bool "Lock the scheduler during GPIO bit banging I2C transfers"
+	depends on MULTITHREADING
+	help
+	  Lock the scheduler for the duration of a transfer, so other threads
+	  can't pause the clock in the middle of it. SMBus targets take a clock
+	  that is high for more than 50 us as an idle bus and abort the
+	  transfer. Interrupts are still served.
+
+	  Threads of higher priority are delayed by up to the length of a
+	  transfer, e.g. 2 ms for 20 bytes at 100 kHz, or longer if the target
+	  stretches the clock.
+
 endif # I2C_GPIO

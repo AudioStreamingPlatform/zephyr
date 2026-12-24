@@ -1,0 +1,11 @@
+common:
+  tags:
+    - drivers
+    - i2c
+  platform_allow:
+    - native_sim
+tests:
+  drivers.i2c.gpio: {}
+  drivers.i2c.gpio.lock_sched:
+    extra_configs:
+      - CONFIG_I2C_GPIO_LOCK_SCHED=y

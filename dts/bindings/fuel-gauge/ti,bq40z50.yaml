@@ -10,3 +10,12 @@ description: |
 compatible: "ti,bq40z50"
 
 include: [i2c-device.yaml, fuel-gauge.yaml]
+
+properties:
+  i2c-retry-count:
+    type: int
+    default: 0
+    description: |
+      The number of times to retry an I2C transfer that failed. The gauge can
+      NACK a transfer while it is busy. Checking whether the gauge is present
+      is never retried.

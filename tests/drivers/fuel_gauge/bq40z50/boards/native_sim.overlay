@@ -8,4 +8,11 @@
 		reg = <0x16>;
 		status = "okay";
 	};
+
+	bq40z50_retry: bq40z50@17 {
+		compatible = "ti,bq40z50";
+		reg = <0x17>;
+		i2c-retry-count = <2>;
+		status = "okay";
+	};
 };

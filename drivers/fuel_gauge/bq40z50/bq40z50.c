@@ -40,6 +40,7 @@ LOG_MODULE_REGISTER(BQ40Z50);
 
 struct bq40z50_config {
 	struct i2c_dt_spec i2c;
+	uint8_t retry_count;
 };
 
 struct bq40z50_data {
@@ -47,24 +48,42 @@ struct bq40z50_data {
 	uint8_t minor_version;
 };
 
-static int bq40z50_i2c_read(const struct device *dev, uint8_t reg_addr, uint8_t *value, size_t len)
+static int bq40z50_transfer(const struct device *dev, struct i2c_msg *msgs, uint8_t num_msgs)
 {
 	const struct bq40z50_config *cfg = dev->config;
-	int ret = i2c_burst_read_dt(&cfg->i2c, reg_addr, value, len);
+	int ret = i2c_transfer_dt(&cfg->i2c, msgs, num_msgs);
+
+	for (uint8_t retry = 0; ret != 0 && retry < cfg->retry_count; retry++) {
+		LOG_DBG("transfer failed: %d, retrying", ret);
+		ret = i2c_transfer_dt(&cfg->i2c, msgs, num_msgs);
+	}
+	return ret;
+}
+
+static int bq40z50_i2c_read(const struct device *dev, uint8_t reg_addr, uint8_t *value, size_t len)
+{
+	struct i2c_msg msgs[] = {
+		{.buf = &reg_addr, .len = sizeof(reg_addr), .flags = I2C_MSG_WRITE},
+		{.buf = value, .len = len, .flags = I2C_MSG_RESTART | I2C_MSG_READ | I2C_MSG_STOP},
+	};
+	int ret = bq40z50_transfer(dev, msgs, ARRAY_SIZE(msgs));
 
 	if (ret) {
-		LOG_ERR("i2c_burst_read_dt failed for address %d: %d", reg_addr, ret);
+		LOG_ERR("read failed for address %d: %d", reg_addr, ret);
 	}
 	return ret;
 }
 
 static int bq40z50_i2c_write(const struct device *dev, uint8_t reg_addr, uint8_t *value, size_t len)
 {
-	const struct bq40z50_config *cfg = dev->config;
-	int ret = i2c_burst_write_dt(&cfg->i2c, reg_addr, value, len);
+	struct i2c_msg msgs[] = {
+		{.buf = &reg_addr, .len = sizeof(reg_addr), .flags = I2C_MSG_WRITE},
+		{.buf = value, .len = len, .flags = I2C_MSG_WRITE | I2C_MSG_STOP},
+	};
+	int ret = bq40z50_transfer(dev, msgs, ARRAY_SIZE(msgs));
 
 	if (ret) {
-		LOG_ERR("i2c_burst_write_dt failed for address %d: %d", reg_addr, ret);
+		LOG_ERR("write failed for address %d: %d", reg_addr, ret);
 	}
 	return ret;
 }
@@ -91,7 +110,6 @@ static int bq40z50_read_string(const struct device *dev, uint8_t reg_addr, uint8
 static int bq40z50_i2c_write_mfr_blk_access(const struct device *dev, uint16_t cmd, uint8_t *value,
 					    size_t len)
 {
-	const struct bq40z50_config *cfg = dev->config;
 	/* Manufacturer Block Access (0x44) is standard for bq40zxy family.*/
 	uint8_t mac_cmd = BQ40Z50_MANUFACTURERBLOCKACCESS;
 	struct i2c_msg msg[4];
@@ -119,10 +137,10 @@ static int bq40z50_i2c_write_mfr_blk_access(const struct device *dev, uint16_t c
 	msg[3].flags = I2C_MSG_WRITE | I2C_MSG_STOP;
 
 	/* For battery cutoff, we only need to send the command. */
-	int ret = i2c_transfer_dt(&cfg->i2c, msg, ((value == NULL) ? 3 : 4));
+	int ret = bq40z50_transfer(dev, msg, ((value == NULL) ? 3 : 4));
 
 	if (ret) {
-		LOG_ERR("i2c_burst_write_dt returned %d", ret);
+		LOG_ERR("block access write failed: %d", ret);
 	}
 	return ret;
 }
@@ -315,7 +333,9 @@ static int bq40z50_get_prop(const struct device *dev, fuel_gauge_prop_t prop,
 	case FUEL_GAUGE_PRESENT_STATE: {
 		const struct bq40z50_config *cfg = dev->config;
 
-		/* The pack ACKs its address while it is connected */
+		/* The pack ACKs its address while it is connected. No retries: a NACK is
+		 * the answer when it is not.
+		 */
 		val->present_state = i2c_write_dt(&cfg->i2c, NULL, 0) == 0;
 		break;
 	}
@@ -465,7 +485,10 @@ static DEVICE_API(fuel_gauge,
 					 .battery_cutoff = &bq40z50_battery_cutoff};
 
 #define BQ40Z50_INIT(inst)                                                                         \
-	struct bq40z50_config bq40z50_config_##inst = {.i2c = I2C_DT_SPEC_INST_GET(inst)};         \
+	struct bq40z50_config bq40z50_config_##inst = {                                            \
+		.i2c = I2C_DT_SPEC_INST_GET(inst),                                                 \
+		.retry_count = DT_INST_PROP(inst, i2c_retry_count),                                \
+	};                                                                                         \
 	struct bq40z50_data bq40z50_data_##inst = {.major_version = 0x00, .minor_version = 0x00};  \
                                                                                                    \
 	DEVICE_DT_INST_DEFINE(inst, &bq40z50_init, NULL, &bq40z50_data_##inst,                     \

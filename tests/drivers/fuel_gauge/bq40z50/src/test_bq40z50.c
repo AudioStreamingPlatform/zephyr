@@ -26,7 +26,7 @@ static void *bq40z50_setup(void)
 {
 	static ZTEST_DMEM struct bq40z50_fixture fixture;
 
-	fixture.dev = DEVICE_DT_GET_ANY(ti_bq40z50);
+	fixture.dev = DEVICE_DT_GET(DT_NODELABEL(bq40z50));
 	k_object_access_all_grant(fixture.dev);
 
 	zassert_true(device_is_ready(fixture.dev), "Fuel Gauge not found");
@@ -266,11 +266,77 @@ ZTEST_F(bq40z50, test_string_stays_in_buffer)
 	}
 }
 
+static int failures;
+static int transfers;
+
+/* NACK the first transfers, then leave it to the emulator */
+static int nack_transfer(const struct emul *target, struct i2c_msg *msgs, int num_msgs, int addr)
+{
+	ARG_UNUSED(target);
+	ARG_UNUSED(msgs);
+	ARG_UNUSED(num_msgs);
+	ARG_UNUSED(addr);
+
+	return transfers++ < failures ? -EIO : -ENOSYS;
+}
+
+static struct i2c_emul_api nack_mock = {.transfer = nack_transfer};
+
+static void nack_next(const struct emul *target, int count)
+{
+	target->bus.i2c->mock_api = &nack_mock;
+	failures = count;
+	transfers = 0;
+}
+
+ZTEST_F(bq40z50, test_no_retry_by_default)
+{
+	union fuel_gauge_prop_val val;
+
+	nack_next(EMUL_DT_GET(DT_NODELABEL(bq40z50)), 1);
+	zassert_equal(fuel_gauge_get_prop(fixture->dev, FUEL_GAUGE_VOLTAGE_UV, &val), -EIO);
+	zassert_equal(transfers, 1);
+}
+
+ZTEST(bq40z50, test_retry)
+{
+	const struct device *dev = DEVICE_DT_GET(DT_NODELABEL(bq40z50_retry));
+	const struct emul *target = EMUL_DT_GET(DT_NODELABEL(bq40z50_retry));
+	union fuel_gauge_prop_val val;
+
+	nack_next(target, 2);
+	zassert_ok(fuel_gauge_get_prop(dev, FUEL_GAUGE_DESIGN_VOLTAGE_MV, &val));
+	zassert_equal(val.design_volt_mv, 14400);
+	zassert_equal(transfers, 3);
+
+	nack_next(target, 3);
+	zassert_equal(fuel_gauge_get_prop(dev, FUEL_GAUGE_DESIGN_VOLTAGE_MV, &val), -EIO);
+	zassert_equal(transfers, 3);
+
+	/* A write */
+	nack_next(target, 3);
+	val.sbs_mode = 0;
+	zassert_equal(fuel_gauge_set_prop(dev, FUEL_GAUGE_SBS_MODE, val), -EIO);
+	zassert_equal(transfers, 3);
+}
+
+ZTEST(bq40z50, test_present_state_is_not_retried)
+{
+	const struct device *dev = DEVICE_DT_GET(DT_NODELABEL(bq40z50_retry));
+	union fuel_gauge_prop_val val;
+
+	nack_next(EMUL_DT_GET(DT_NODELABEL(bq40z50_retry)), 1);
+	zassert_ok(fuel_gauge_get_prop(dev, FUEL_GAUGE_PRESENT_STATE, &val));
+	zassert_false(val.present_state);
+	zassert_equal(transfers, 1);
+}
+
 static void bq40z50_after(void *fixture)
 {
 	ARG_UNUSED(fixture);
 
 	EMUL_DT_GET(DT_NODELABEL(bq40z50))->bus.i2c->mock_api = NULL;
+	EMUL_DT_GET(DT_NODELABEL(bq40z50_retry))->bus.i2c->mock_api = NULL;
 }
 #else
 #define bq40z50_after NULL
